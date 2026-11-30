@@ -1209,11 +1209,11 @@ The browser must also be able to load Three.js from an available CDN for the ani
 
 **GitHub Repository:**
 
-Add the MediScope repository URL after publishing the project.
+[Github Repo link](https://github.com/sarveshwaran777333/IADAI202-1000411-sarveshwaran-Hospital-Inpatient-Discharges/tree/main)
 
 **Live Demo:**
 
-Add the deployed Streamlit application URL after deployment.
+[streamlit app link](https://iadai202-1000411-sarveshwaran-hospital-inpatient-discharges.streamlit.app/)
 
 ---
 
