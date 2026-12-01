@@ -1215,6 +1215,14 @@ The browser must also be able to load Three.js from an available CDN for the ani
 
 [streamlit app link](https://iadai202-1000411-sarveshwaran-hospital-inpatient-discharges.streamlit.app/)
 
+**screenshots:**
+
+[screenshots drive link](https://drive.google.com/drive/folders/1NEqZ6IWb8BDaQzu5gycu62XVknKnpHrW?usp=sharing)
+
+**Storyboard:**
+
+[Storyboard link](https://canva.link/xmxp5o7khu8cfjx )
+
 ---
 
 ## 👨‍💻 Project Information
