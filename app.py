@@ -15,6 +15,8 @@ import streamlit.components.v1 as components
 
 warnings.filterwarnings("ignore")
 
+# Dark base theme for Streamlit's own widgets (applied on the next start if the
+# file did not exist yet). The light/dark mix is handled by the CSS layer below.
 try:
     _config_file = Path(__file__).resolve().parent / ".streamlit" / "config.toml"
     if not _config_file.exists():
@@ -42,6 +44,10 @@ try:
 except ImportError:
     SKLEARN_AVAILABLE = False
 
+
+# ============================================================
+# CONFIGURATION
+# ============================================================
 
 st.set_page_config(
     page_title="MediScope | Hospital Analytics",
@@ -94,6 +100,10 @@ COLORS = [
     "#FF7043",
 ]
 
+
+# ============================================================
+# CSS
+# ============================================================
 
 st.markdown(
     """
@@ -523,6 +533,10 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+
+# ============================================================
+# 3D VISUAL LAYER (CSS + THREE.JS)
+# ============================================================
 
 MS_CSS = r"""<style>
 /* ===== MediScope 3D layer: canvas, theme, depth ===== */
@@ -1152,6 +1166,10 @@ components.html(
 )
 
 
+# ============================================================
+# BRANDING
+# ============================================================
+
 def render_hospital_brand():
     st.markdown(
         """
@@ -1199,6 +1217,10 @@ def render_mascot():
         unsafe_allow_html=True,
     )
 
+
+# ============================================================
+# DATASET LOADING
+# ============================================================
 
 def find_dataset():
     base = Path(__file__).resolve().parent
@@ -1260,6 +1282,10 @@ def load_dataset(path_string, file_size, modified_time, sample_rows):
     return data.loc[:, ~pd.Index(data.columns).duplicated()].copy()
 
 
+# ============================================================
+# COLUMN DETECTION
+# ============================================================
+
 def normalize_column_name(column):
     return re.sub(r"[^a-z0-9]+", "", str(column).lower())
 
@@ -1287,6 +1313,10 @@ def find_column(data, possible_names):
 
     return None
 
+
+# ============================================================
+# DATA CLEANING
+# ============================================================
 
 def parse_numeric(series):
     cleaned = (
@@ -1669,6 +1699,10 @@ def prepare_data(raw_data):
     return cleaned, stats
 
 
+# ============================================================
+# DISPLAY HELPERS
+# ============================================================
+
 def format_number(value):
     try:
         return f"{float(value):,.0f}"
@@ -1742,6 +1776,13 @@ GRAPH_EXPLANATIONS = {
     "ai_confusion_matrix": "Compares actual severity categories with the categories predicted by the demonstration machine-learning model. Rows represent actual classes and columns represent predicted classes. Larger values on the diagonal indicate correct classifications; off-diagonal values show misclassifications. This experiment is not validated for clinical use.",
 }
 
+
+# ============================================================
+# 3D CHART ENGINE
+# Converts every 2D Plotly figure used by MediScope into a
+# real 3D scene (extruded bars, solid donuts, 3D box plots,
+# KDE violins, voxel heatmaps) with rotate / zoom / hover.
+# ============================================================
 
 _CI = [0, 0, 4, 4, 0, 0, 3, 3, 0, 0, 1, 1]
 _CJ = [1, 2, 5, 6, 1, 5, 2, 6, 3, 7, 2, 6]
@@ -2291,6 +2332,58 @@ def _violin_3d(source):
     return _finish_3d(fig3, source, scene, height=580)
 
 
+def _heat_surface_3d(source, z, xs, ys):
+    """Large heatmaps: a smooth coloured 3D surface with the flat heatmap projected on the floor."""
+    rows, cols = z.shape
+    finite = z[np.isfinite(z)]
+    if finite.size == 0:
+        raise ValueError("empty heatmap")
+    zmin, zmax = float(finite.min()), float(finite.max())
+    title = None
+    try:
+        title = source.layout.coloraxis.colorbar.title.text
+    except Exception:
+        title = None
+    grid = [[None if not np.isfinite(v) else float(v) for v in row] for row in z]
+    hover = [
+        [
+            "" if not np.isfinite(z[r, c]) else
+            f"<b>{ys[r]}</b><br>{xs[c]}<br>Average: {_fmt3d(z[r, c])}"
+            for c in range(cols)
+        ]
+        for r in range(rows)
+    ]
+    fig3 = go.Figure(
+        go.Surface(
+            x=list(range(cols)), y=list(range(rows)), z=grid,
+            colorscale=_continuous_scale(source), cmin=zmin, cmax=zmax,
+            hovertext=hover, hoverinfo="text", connectgaps=False,
+            lighting=dict(ambient=0.6, diffuse=0.9, specular=0.35, roughness=0.45),
+            lightposition=_3D_LIGHTPOS,
+            contours=dict(
+                z=dict(show=True, usecolormap=True, project=dict(z=True), width=1),
+                x=dict(show=True, color="rgba(255,255,255,0.18)", width=1),
+                y=dict(show=True, color="rgba(255,255,255,0.18)", width=1),
+            ),
+            colorbar=dict(
+                title=dict(text=title or "Value", font=dict(size=10, color="#bcd4ea")),
+                thickness=11, len=0.55, tickfont=dict(size=9, color="#bcd4ea"),
+            ),
+        )
+    )
+    span = zmax - zmin or 1.0
+    scene = dict(
+        xaxis=_axis3d(_axis_title(source, "x"), range(cols), [_short(x, 16) for x in xs], True,
+                      [-0.3, cols - 0.7]),
+        yaxis=_axis3d(_axis_title(source, "y"), range(rows), [_short(y, 16) for y in ys], True,
+                      [-0.3, rows - 0.7]),
+        zaxis=_axis3d(title or "Value", rng=[zmin - 0.25 * span, zmax + 0.1 * span]),
+        aspectmode="manual",
+        aspectratio=dict(x=min(max(cols * 0.28, 1.8), 3.4), y=min(max(rows * 0.3, 1.3), 2.6), z=0.9),
+    )
+    return _finish_3d(fig3, source, scene, eye=(1.7, -1.8, 1.05), height=640)
+
+
 def _heat_3d(source):
     trace = source.data[0]
     z = np.array(trace.z, dtype=float)
@@ -2299,6 +2392,8 @@ def _heat_3d(source):
     rows, cols = z.shape
     xs = [str(v) for v in trace.x] if trace.x is not None else [str(c) for c in range(cols)]
     ys = [str(v) for v in trace.y] if trace.y is not None else [str(r) for r in range(rows)]
+    if rows * cols >= 30:
+        return _heat_surface_3d(source, z, xs, ys)
     boxes, labels, vals = [], [], []
     tx, ty, tz, tt = [], [], [], []
     for r in range(rows):
@@ -2420,6 +2515,12 @@ def top_values(data, column, limit=15):
         .index.tolist()
     )
 
+
+# ============================================================
+# DR. MEDIBOT - 3D DOCTOR ROBOT ASSISTANT (chat engine)
+# Answers questions about the app, the charts and the live data.
+# It runs fully offline: no API key or internet connection needed.
+# ============================================================
 
 import difflib
 
@@ -2855,6 +2956,10 @@ else:
             _doctor_panel()
 
 
+# ============================================================
+# LOAD AND PREPROCESS DATA
+# ============================================================
+
 dataset_path = find_dataset()
 
 if dataset_path is None:
@@ -2925,6 +3030,10 @@ if df.empty:
     )
     st.stop()
 
+
+# ============================================================
+# SIDEBAR
+# ============================================================
 
 with st.sidebar:
     render_hospital_brand()
@@ -3020,6 +3129,10 @@ with st.sidebar:
     )
 
 
+# ============================================================
+# FILTER DATA
+# ============================================================
+
 filtered_df = df.copy()
 
 filtered_df = filtered_df[
@@ -3030,11 +3143,19 @@ filtered_df = filtered_df[
 ]
 
 
+# ============================================================
+# DR. MEDIBOT TRIGGER (hidden button used by the floating 3D robot)
+# ============================================================
+
 open_chat = st.button("Ask Dr. MediBot", key="doc_launch")
 
 if open_chat or side_open:
     doctor_dialog()
 
+
+# ============================================================
+# MAIN HEADER
+# ============================================================
 
 st.markdown(
     """
@@ -3065,6 +3186,10 @@ if filtered_df.empty:
     )
     st.stop()
 
+
+# ============================================================
+# OVERVIEW
+# ============================================================
 
 if page == "Overview":
 
@@ -3284,6 +3409,10 @@ if page == "Overview":
     )
 
 
+# ============================================================
+# DIAGNOSIS AND STAY
+# ============================================================
+
 elif page == "Diagnosis & Stay":
 
     st.title("Diagnosis & Length of Stay")
@@ -3418,6 +3547,10 @@ elif page == "Diagnosis & Stay":
         mime="text/csv",
     )
 
+
+# ============================================================
+# CHARGES AND DEMOGRAPHICS
+# ============================================================
 
 elif page == "Charges & Demographics":
 
@@ -3587,6 +3720,10 @@ elif page == "Charges & Demographics":
         hide_index=True,
     )
 
+
+# ============================================================
+# FACILITIES AND COUNTIES
+# ============================================================
 
 elif page == "Facilities & Counties":
 
@@ -3775,6 +3912,10 @@ elif page == "Facilities & Counties":
     )
 
 
+# ============================================================
+# DATA QUALITY
+# ============================================================
+
 elif page == "Data Quality":
 
     st.title("Data Quality & Preprocessing")
@@ -3960,6 +4101,10 @@ elif page == "Data Quality":
     )
 
 
+# ============================================================
+# MATHEMATICAL ANALYSIS
+# ============================================================
+
 elif page == "Mathematical Analysis":
 
     st.title("Mathematical Analysis")
@@ -4106,6 +4251,10 @@ elif page == "Mathematical Analysis":
     )
 
 
+# ============================================================
+# MATH BEHIND THE GRAPHS (new page - every graph in 3D)
+# ============================================================
+
 elif page == "Math Behind the Graphs":
 
     def step(number, title, body):
@@ -4129,6 +4278,7 @@ elif page == "Math Behind the Graphs":
     chg_all = pd.to_numeric(filtered_df["Total_Charges"], errors="coerce").replace(
         [np.inf, -np.inf], np.nan).dropna()
 
+    # ---- Step 1: counting -------------------------------------------------
     step(1, "Counting records: bar charts, KPI cards and the age graph",
          "Every bar is a <b>count</b>. For a category <i>g</i> the height is the number of "
          "records whose label equals <i>g</i>. The KPI card <i>Discharge records</i> is the "
@@ -4150,6 +4300,7 @@ elif page == "Math Behind the Graphs":
                  labels={"Count n_g": "Records (n_g)"})
     show_chart(style_plot(fig), "math_step1_counts", force_3d=True)
 
+    # ---- Step 2: percentages / donut angles ------------------------------
     step(2, "Shares and angles: the payment donut",
          "A donut slice is a <b>share</b> of the total. Its size is the share multiplied by "
          "360°, so the angle of every slice is calculated from the same counts as Step 1.")
@@ -4166,6 +4317,7 @@ elif page == "Math Behind the Graphs":
                  color_discrete_sequence=COLORS, title="Step 2 · slice size = n_g / n")
     show_chart(style_plot(fig), "math_step2_donut", force_3d=True)
 
+    # ---- Step 3: mean, median, std, histogram bins -----------------------
     step(3, "Centre, spread and bins: the length-of-stay histogram",
          "The histogram cuts the stay axis into <i>k</i> equal-width bins and counts how many "
          "stays fall in each. The mean, median and standard deviation describe the same data.")
@@ -4195,6 +4347,7 @@ elif page == "Math Behind the Graphs":
     else:
         st.info("Not enough length-of-stay values for these filters.")
 
+    # ---- Step 4: grouped means -------------------------------------------
     step(4, "Group averages: average stay and charges by severity",
          "A grouped average adds up the values of one group and divides by that group's own "
          "count. Each bar in the severity graphs is one of these divisions.")
@@ -4219,6 +4372,7 @@ elif page == "Math Behind the Graphs":
                      labels={"mean_los": "Mean stay (days)"})
         show_chart(style_plot(fig), "math_step4_means", force_3d=True)
 
+    # ---- Step 5: quartiles / box plot ------------------------------------
     step(5, "Quartiles and fences: how a box plot is built",
          "Sort the values. <b>Q1</b> is the 25th percentile, the <b>median</b> the 50th and "
          "<b>Q3</b> the 75th. The box spans Q1 to Q3. Whiskers reach the furthest values still "
@@ -4246,6 +4400,7 @@ elif page == "Math Behind the Graphs":
                      labels={"LOS_Days": "Length of stay (days)"})
         show_chart(style_plot(fig), "math_step5_box", force_3d=True)
 
+    # ---- Step 6: KDE ------------------------------------------------------
     step(6, "Smooth density: how a violin is drawn",
          "A violin replaces the histogram's blocks with a smooth curve. At every height <i>y</i> "
          "a small bell curve (kernel) is placed on each data point and all bells are added. "
@@ -4306,6 +4461,7 @@ elif page == "Math Behind the Graphs":
     else:
         st.info("Not enough charge values for these filters.")
 
+    # ---- Step 7: Pearson --------------------------------------------------
     step(7, "Correlation: do longer stays go with higher charges?",
          "Pearson's <i>r</i> multiplies how far each stay and each charge sit from their own "
          "averages. If both tend to be above (or below) average together, the sum is positive.")
@@ -4361,6 +4517,7 @@ elif page == "Math Behind the Graphs":
     else:
         st.info("At least three paired records with variation are needed for a correlation.")
 
+    # ---- Step 8: heatmap cells -------------------------------------------
     step(8, "Heatmap cells: one average per county and facility",
          "Each cell of the facility heatmap is the average stay of the records that share one "
          "county and one facility. Cells with no records stay empty. In 3D the cell value is also "
@@ -4386,6 +4543,7 @@ elif page == "Math Behind the Graphs":
     else:
         st.info("Not enough county and facility data for these filters.")
 
+    # ---- Step 9: accuracy / confusion ------------------------------------
     step(9, "Model scoring: accuracy, precision and recall",
          "The AI Experiment is scored by comparing predicted and actual severity. A correct "
          "prediction lands on the diagonal of the confusion matrix. Precision asks how many "
@@ -4408,6 +4566,7 @@ elif page == "Math Behind the Graphs":
         st.info("Train a model on the AI Experiment page and its confusion matrix will appear here "
                 "with the accuracy worked out step by step.")
 
+    # ---- Step 10: missing values ------------------------------------------
     step(10, "Data quality: missing-value percentages",
          "The data-quality graph divides the number of empty cells in a column by the number of rows.")
     st.latex(r"\text{missing}_j=\frac{\text{empty cells in column }j}{n}\times100\%")
@@ -4431,6 +4590,10 @@ elif page == "Math Behind the Graphs":
         "do not prove causation, diagnose patients or measure hospital quality."
     )
 
+
+# ============================================================
+# AI EXPERIMENT
+# ============================================================
 
 elif page == "AI Experiment":
 
@@ -4701,6 +4864,10 @@ elif page == "AI Experiment":
         )
 
 
+# ============================================================
+# DATA EXPLORER
+# ============================================================
+
 elif page == "Data Explorer":
 
     st.title("Data Explorer")
@@ -4826,6 +4993,10 @@ elif page == "Data Explorer":
                     use_container_width=True,
                 )
 
+
+# ============================================================
+# FOOTER
+# ============================================================
 
 st.markdown(
     """
