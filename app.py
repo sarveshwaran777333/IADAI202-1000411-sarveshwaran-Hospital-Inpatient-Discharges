@@ -666,6 +666,10 @@ h2::after, h3::after { content: ""; position: absolute; left: 0; bottom: 0; widt
 .ms-doc-stage canvas { width: 100% !important; height: 100% !important; display: block; }
 [data-testid="stDialog"] [data-testid="stChatMessage"] { background: rgba(0,229,255,.05); border: 1px solid rgba(0,229,255,.14); border-radius: 14px; }
 
+
+[data-ms-closed="1"] { display: none !important; }
+body.ms-dialog-open #ms-doc-launch, body.ms-dialog-open #ms-theme-btn { opacity: 0; pointer-events: none; transition: opacity .2s; }
+[data-testid="stDialog"] button[aria-label="Close"] { position: relative; z-index: 6; cursor: pointer; }
 /* reduced-motion is handled in JS: animations slow down but keep running */
 </style>
 """
@@ -1028,7 +1032,37 @@ MS_JS = r"""(function () {
     };
   }
 
+  function dialogEl() { return D.querySelector('[data-testid="stDialog"]') || D.querySelector('div[role="dialog"]'); }
+  function clearClosed() {
+    D.querySelectorAll('[data-ms-closed]').forEach(function (n) { n.removeAttribute('data-ms-closed'); });
+  }
+  function closeDoctor() {
+    var d = dialogEl(); if (!d) return;
+    var x = d.querySelector('button[aria-label="Close"]');
+    if (x) { try { x.click(); } catch (e) {} }
+    W.setTimeout(function () { var d2 = dialogEl(); if (d2) d2.setAttribute('data-ms-closed', '1'); syncDialogFlag(); }, 220);
+  }
+  function syncDialogFlag() {
+    var d = dialogEl();
+    B.classList.toggle('ms-dialog-open', !!d && !d.getAttribute('data-ms-closed'));
+  }
+  D.addEventListener('keydown', function (e) { if (e.key === 'Escape' && dialogEl()) closeDoctor(); }, true);
+  D.addEventListener('click', function (e) {
+    var t = e.target;
+    if (t && t.closest && /Ask Dr\. MediBot/.test((t.closest('button') || {}).textContent || '')) clearClosed();
+    var d = dialogEl(); if (!d || d.getAttribute('data-ms-closed')) return;
+    var xb = d.querySelector('button[aria-label="Close"]');
+    if (xb) {
+      var r = xb.getBoundingClientRect(), m = 8;
+      if (e.clientX >= r.left - m && e.clientX <= r.right + m && e.clientY >= r.top - m && e.clientY <= r.bottom + m) {
+        if (!(t && t.closest && t.closest('button[aria-label="Close"]'))) { e.stopPropagation(); closeDoctor(); }
+        else { W.setTimeout(function () { var d2 = dialogEl(); if (d2) { d2.setAttribute('data-ms-closed', '1'); syncDialogFlag(); } }, 260); }
+      }
+    }
+  }, true);
+
   function openDoctor() {
+    clearClosed();
     var btn = D.querySelector('.st-key-doc_launch button') || D.querySelector('.st-key-doc_launch_sidebar button');
     if (!btn) {
       var all = D.querySelectorAll('button');
@@ -1121,7 +1155,7 @@ MS_JS = r"""(function () {
   }, true);
 
   /* ---------- boot ---------- */
-  function refresh() { ensureChrome(); attachHero(); attachDoctorLauncher(); attachDoctorStage(); bindTilt(); bindReveal(); }
+  function refresh() { syncDialogFlag(); ensureChrome(); attachHero(); attachDoctorLauncher(); attachDoctorStage(); bindTilt(); bindReveal(); }
   var pending = false;
   new W.MutationObserver(function (muts) {
     for (var mi = 0; mi < muts.length; mi++) {
@@ -2913,11 +2947,15 @@ def _doctor_panel():
         )
         sent = st.form_submit_button("Send to Dr. MediBot", use_container_width=True)
 
-    if st.button("Clear conversation", key="doc_clear"):
+    clear_col, close_col = st.columns(2)
+    if clear_col.button("Clear conversation", key="doc_clear", use_container_width=True):
         st.session_state["doc_chat"] = [{"role": "assistant", "content": DOC_GREETING}]
         history = st.session_state["doc_chat"]
         pending = None
         sent = False
+
+    if close_col.button("✕ Close chat", key="doc_close", use_container_width=True):
+        st.rerun()  # a full rerun does not reopen the dialog, so the window closes
 
     question = pending or (typed.strip() if sent and typed and typed.strip() else None)
 
